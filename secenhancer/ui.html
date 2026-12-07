@@ -1,0 +1,793 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Security Enhancer — Multi-Agent Red Team &amp; Auto-Remediation</title>
+<style>
+  :root {
+    --bg: #070b14; --bg2: #0b1120; --panel: #0f1626; --panel2: #141d31; --panel3: #1a2540;
+    --line: #22304d; --line2: #2c3d60; --text: #e8edf7; --muted: #8b97b3; --dim: #5d6a88;
+    --accent: #6c8cff; --accent2: #a46bff; --cyan: #39d0d8;
+    --good: #0aac23; --good-t: #53c556; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d; --low: #4dabf7; --info: #8b97b3;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    --r: 14px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; color: var(--text); font: 14px/1.55 var(--sans); background:
+    radial-gradient(1200px 500px at 15% -10%, rgba(108,140,255,.16), transparent 60%),
+    radial-gradient(900px 420px at 95% 0%, rgba(164,107,255,.12), transparent 60%), var(--bg); min-height: 100vh; }
+  body::before { content: ""; position: fixed; inset: 0; pointer-events: none; opacity: .35;
+    background-image: linear-gradient(rgba(108,140,255,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(108,140,255,.05) 1px, transparent 1px);
+    background-size: 40px 40px; mask-image: linear-gradient(to bottom, black, transparent 70%); }
+  a { color: var(--accent); text-decoration: none; }
+  button { font-family: inherit; }
+
+  /* header */
+  header { position: sticky; top: 0; z-index: 20; backdrop-filter: blur(14px); background: rgba(7,11,20,.72); border-bottom: 1px solid var(--line); }
+  .hwrap { max-width: 1480px; margin: 0 auto; padding: 12px 28px; display: flex; align-items: center; gap: 14px; }
+  .logo { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: linear-gradient(135deg, var(--accent), var(--accent2)); box-shadow: 0 6px 20px rgba(108,140,255,.35); }
+  .brand h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: .2px; }
+  .brand p { margin: 0; font-size: 12px; color: var(--muted); }
+  nav { display: flex; gap: 4px; margin-left: 18px; }
+  nav a { color: var(--muted); font-size: 13px; padding: 6px 10px; border-radius: 8px; }
+  nav a:hover { color: var(--text); background: var(--panel2); }
+  .spacer { flex: 1; }
+  .pill { font: 12px var(--mono); color: var(--muted); border: 1px solid var(--line); padding: 3px 10px; border-radius: 99px; display: inline-flex; align-items: center; gap: 6px; background: var(--panel); white-space: nowrap; }
+  .pill .d { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
+  .pill.running .d { background: var(--accent); animation: pulse 1s infinite; } .pill.done .d { background: var(--good); } .pill.error .d { background: var(--critical); }
+  .pill.demo { color: var(--warning); border-color: rgba(251,179,21,.35); }
+
+  main { position: relative; max-width: 1480px; margin: 0 auto; padding: 24px 28px 60px; display: grid; gap: 20px; }
+  .card { background: linear-gradient(180deg, rgba(20,29,49,.85), rgba(15,22,38,.92)); border: 1px solid var(--line); border-radius: var(--r); padding: 18px 20px; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+  .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 1.1px; color: var(--muted); margin: 0 0 14px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
+  .card h2 .sub { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--dim); margin-left: auto; font-size: 12px; }
+
+  /* hero + form */
+  .hero { display: grid; grid-template-columns: 1.05fr 1fr; gap: 28px; align-items: center; }
+  .hero h3 { margin: 0 0 8px; font-size: 26px; line-height: 1.2; letter-spacing: -.3px; }
+  .hero h3 .grad { background: linear-gradient(90deg, var(--accent), var(--accent2) 60%, var(--cyan)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero p.lead { margin: 0 0 14px; color: var(--muted); max-width: 560px; }
+  .feats { display: flex; flex-wrap: wrap; gap: 8px; }
+  .feat { font-size: 12px; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 99px; padding: 4px 11px; }
+  form { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+  form .full { grid-column: 1 / -1; }
+  label { display: grid; gap: 5px; font-size: 12px; color: var(--muted); }
+  input[type=text], select { background: var(--bg2); border: 1px solid var(--line); color: var(--text); border-radius: 10px; padding: 10px 12px; font: 13px var(--mono); width: 100%; }
+  input:disabled { color: var(--dim); }
+  [hidden] { display: none !important; }
+  textarea { background: var(--bg2); border: 1px solid var(--line); color: var(--text); border-radius: 10px; padding: 10px 12px; font: 12px/1.5 var(--mono); width: 100%; min-height: 130px; resize: vertical; tab-size: 4; }
+  .drop { border: 1.5px dashed var(--line2); border-radius: 12px; padding: 14px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--muted); transition: border-color .15s, background .15s; }
+  .drop.over { border-color: var(--accent); background: rgba(125,140,255,.06); }
+  .drop .btn { padding: 7px 12px; font-size: 12px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip { font: 11px var(--mono); background: var(--bg2); border: 1px solid var(--line); border-radius: 99px; padding: 3px 9px; color: var(--text); }
+  .chip button { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0 0 0 6px; font: inherit; }
+  .notice { font-size: 12px; color: var(--muted); border-left: 3px solid var(--warning); padding: 6px 10px; background: rgba(251,179,21,.06); border-radius: 0 8px 8px 0; }
+  input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .switch { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text); cursor: pointer; user-select: none; padding: 9px 2px; }
+  .switch input { appearance: none; width: 38px; height: 22px; border-radius: 99px; background: var(--line2); position: relative; cursor: pointer; transition: background .2s; margin: 0; }
+  .switch input::after { content: ""; position: absolute; width: 16px; height: 16px; border-radius: 50%; background: #fff; top: 3px; left: 3px; transition: transform .2s; }
+  .switch input:checked { background: var(--accent); } .switch input:checked::after { transform: translateX(16px); }
+  .btn { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; border: 0; border-radius: 10px; padding: 11px 20px; font-weight: 650; font-size: 13.5px; cursor: pointer; box-shadow: 0 8px 22px rgba(108,140,255,.3); transition: transform .1s, box-shadow .2s; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+  .btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 10px 26px rgba(108,140,255,.42); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
+  .btn.ghost { background: var(--panel2); border: 1px solid var(--line); box-shadow: none; color: var(--text); font-weight: 550; }
+  .hint { font-size: 12px; color: var(--muted); }
+  .progress { height: 6px; background: var(--bg2); border-radius: 99px; overflow: hidden; margin-top: 14px; border: 1px solid var(--line); }
+  .progress > div { height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent2), var(--cyan)); background-size: 200% 100%; transition: width .5s ease; animation: shimmer 2s linear infinite; }
+  .progmeta { display: flex; justify-content: space-between; font: 12px var(--mono); color: var(--muted); margin-top: 6px; }
+
+  /* pipeline */
+  .pipe { display: grid; grid-template-columns: 1fr 46px 1.25fr 46px 1fr 46px 1.15fr; align-items: center; }
+  .conn { height: 2px; position: relative; background: var(--line); margin: 0 4px; border-radius: 2px; overflow: hidden; }
+  .conn.live { background: repeating-linear-gradient(90deg, var(--accent) 0 8px, transparent 8px 14px); background-size: 28px 2px; animation: flow .6s linear infinite; }
+  .conn.done { background: var(--good); }
+  .conn::after { content: ""; position: absolute; right: -1px; top: -4px; border: 5px solid transparent; border-left-color: inherit; }
+  .stack { display: grid; gap: 9px; }
+  .node { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 11px 13px; display: grid; grid-template-columns: 34px 1fr; gap: 3px 11px; align-items: center; transition: border-color .3s, box-shadow .3s, transform .3s; }
+  .node .ic { grid-row: span 2; width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; background: var(--panel3); color: var(--muted); transition: background .3s, color .3s; }
+  .node .ic svg { width: 18px; height: 18px; }
+  .node .nm { font-weight: 650; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+  .node .rl { font-size: 11.5px; color: var(--muted); }
+  .node .dt { grid-column: 1 / -1; font: 11.5px var(--mono); color: var(--dim); min-height: 15px; margin-top: 3px; }
+  .node .tag { font-size: 9px; letter-spacing: .9px; font-weight: 700; padding: 1px 5px; border-radius: 4px; margin-left: auto; }
+  .node.red .tag { color: #ff8d8e; background: rgba(220,60,61,.14); }
+  .node.blue .tag { color: #9fb4ff; background: rgba(108,140,255,.14); }
+  .node.running { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(108,140,255,.12), 0 8px 24px rgba(108,140,255,.18); transform: translateY(-1px); }
+  .node.running .ic { background: rgba(108,140,255,.2); color: #b8c7ff; animation: pulse 1.1s infinite; }
+  .node.done .ic { background: rgba(10,172,35,.16); color: var(--good-t); }
+  .node.done .dt { color: var(--text); }
+  .node.failed { border-color: var(--critical); } .node.failed .ic { background: rgba(220,60,61,.16); color: #ff8d8e; }
+  .loop { display: grid; gap: 6px; }
+  .cyc { text-align: center; font-size: 11.5px; color: var(--dim); display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .cyc svg { width: 14px; height: 14px; }
+
+  /* overview */
+  .overview { display: grid; grid-template-columns: 1.15fr 1.35fr 1.1fr; gap: 20px; }
+  .posture { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; text-align: center; }
+  .grade { font-size: 54px; font-weight: 800; line-height: 1; letter-spacing: -2px; }
+  .grade-l { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .8px; margin-top: 6px; }
+  .score { font: 13px var(--mono); color: var(--muted); margin-top: 2px; }
+  .g-A, .g-B { color: var(--good-t); } .g-C { color: var(--warning); } .g-D { color: var(--serious); } .g-F { color: #ff6b6c; }
+  .arrowbig { color: var(--dim); font-size: 26px; }
+  .delta { margin-top: 12px; text-align: center; font-size: 12.5px; color: var(--muted); }
+  .delta b { color: var(--good-t); }
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 16px; }
+  .kpi { background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; }
+  .kpi .n { font-size: 20px; font-weight: 750; font-variant-numeric: tabular-nums; }
+  .kpi .l { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+
+  .sevbar { display: flex; height: 26px; border-radius: 6px; overflow: hidden; gap: 2px; background: var(--panel); margin: 6px 0 14px; }
+  .sevbar > div { position: relative; min-width: 4px; transition: filter .15s; cursor: default; }
+  .sevbar > div:first-child { border-radius: 4px 0 0 4px; } .sevbar > div:last-child { border-radius: 0 4px 4px 0; }
+  .sevbar > div:hover { filter: brightness(1.18); }
+  .legend { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 16px; }
+  .lg { display: flex; align-items: center; gap: 9px; font-size: 13px; }
+  .sw { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+  .lg .c { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 650; }
+  .lg .f { font: 11.5px var(--mono); color: var(--muted); width: 64px; text-align: right; }
+  .tip { position: fixed; z-index: 50; pointer-events: none; background: #0b1120; border: 1px solid var(--line2); border-radius: 8px; padding: 7px 10px; font-size: 12.5px; box-shadow: 0 8px 24px rgba(0,0,0,.45); display: none; max-width: 280px; }
+
+  .owasp { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+  .ow { border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; font-size: 12px; display: flex; gap: 8px; align-items: center; color: var(--dim); background: var(--bg2); }
+  .ow b { font: 600 11px var(--mono); color: var(--dim); width: 26px; }
+  .ow .st { margin-left: auto; font: 600 11px var(--mono); white-space: nowrap; }
+  .ow .on { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .ow.hit { color: var(--text); border-color: var(--line2); background: var(--panel2); }
+  .ow.hit b { color: var(--text); }
+  .ow.hit.open { border-color: rgba(220,60,61,.55); } .ow.hit.open .st { color: #ff8d8e; }
+  .ow.hit.closed { border-color: rgba(10,172,35,.45); } .ow.hit.closed .st { color: var(--good-t); }
+
+  /* results + log */
+  .grid2 { display: grid; grid-template-columns: minmax(0, 1fr) 430px; gap: 20px; align-items: start; }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: -6px 0 14px; overflow-x: auto; }
+  .tab { background: none; border: 0; color: var(--muted); padding: 9px 13px; border-bottom: 2px solid transparent; font-size: 13px; font-weight: 550; cursor: pointer; white-space: nowrap; }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--text); border-bottom-color: var(--accent); }
+  .tab .count { font: 11px var(--mono); background: var(--panel3); border-radius: 99px; padding: 1px 7px; margin-left: 5px; color: var(--muted); }
+  .filters { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+  .chipbtn { background: var(--bg2); border: 1px solid var(--line); color: var(--muted); border-radius: 99px; padding: 4px 12px; font-size: 12px; cursor: pointer; }
+  .chipbtn.on { color: var(--text); border-color: var(--accent); background: rgba(108,140,255,.12); }
+
+  .finding { border: 1px solid var(--line); border-radius: 12px; margin-bottom: 10px; background: var(--panel2); overflow: hidden; transition: border-color .2s; }
+  .finding:hover { border-color: var(--line2); }
+  .finding summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 4px 72px 128px 1fr auto 110px; gap: 12px; align-items: center; padding: 12px 14px 12px 0; }
+  .finding summary::-webkit-details-marker { display: none; }
+  .finding .bar { height: 100%; min-height: 40px; }
+  .finding[open] summary { border-bottom: 1px solid var(--line); background: rgba(255,255,255,.015); }
+  .fid { font: 12px var(--mono); color: var(--muted); }
+  .sev { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; border-radius: 6px; padding: 3px 8px; text-align: center; white-space: nowrap; display: inline-flex; gap: 5px; align-items: center; justify-content: center; border: 1px solid; }
+  .sev.critical { color: #ff8d8e; border-color: rgba(220,60,61,.5); background: rgba(220,60,61,.12); }
+  .sev.high { color: #ffb08a; border-color: rgba(241,138,89,.5); background: rgba(241,138,89,.12); }
+  .sev.medium { color: #ffd166; border-color: rgba(251,179,21,.45); background: rgba(251,179,21,.1); }
+  .sev.low { color: #8cc8fa; border-color: rgba(77,171,247,.45); background: rgba(77,171,247,.1); }
+  .sev.info { color: var(--muted); border-color: var(--line2); }
+  .ftitle { font-weight: 650; } .loc { font: 12px var(--mono); color: var(--muted); }
+  .cwe { font: 12px var(--mono); color: var(--dim); }
+  .status { font-size: 12px; font-weight: 650; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+  .status svg { width: 14px; height: 14px; }
+  .status.fixed { color: var(--good-t); } .status.partially_fixed, .status.unverified { color: var(--warning); } .status.not_fixed { color: #ff8d8e; }
+  .fbody { padding: 14px 16px 16px; display: grid; gap: 14px; font-size: 13.5px; }
+  .cols3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .blk h4 { margin: 0 0 4px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .7px; font-weight: 650; }
+  .blk p { margin: 0; }
+  .meta { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font: 11.5px var(--mono); background: var(--bg2); border: 1px solid var(--line); padding: 2px 8px; border-radius: 99px; color: var(--muted); }
+  .chip.agent { color: #c6d2ff; }
+  .ba { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .code { background: #060a12; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .code .hd { font-size: 11px; padding: 6px 10px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 6px; text-transform: uppercase; letter-spacing: .6px; font-weight: 650; }
+  .code.before .hd { color: #ff9a9b; background: rgba(220,60,61,.08); } .code.after .hd { color: var(--good-t); background: rgba(10,172,35,.08); }
+  .code pre { margin: 0; padding: 10px 12px; font: 12px/1.55 var(--mono); overflow-x: auto; color: #cfd8ea; }
+  .verdict { border-radius: 10px; padding: 10px 12px; border: 1px solid var(--line); background: var(--bg2); }
+  .verdict.fixed { border-color: rgba(10,172,35,.4); } .verdict.not_fixed { border-color: rgba(220,60,61,.45); } .verdict.partially_fixed { border-color: rgba(251,179,21,.45); }
+
+  .diff { font: 12.5px/1.6 var(--mono); background: #060a12; border: 1px solid var(--line); border-radius: 12px; overflow: auto; max-height: 680px; }
+  .diff div { padding: 0 14px; white-space: pre; }
+  .diff .add { background: rgba(10,172,35,.12); color: #9af0b4; } .diff .del { background: rgba(220,60,61,.13); color: #ffadae; }
+  .diff .hunk { color: #9fb4ff; background: rgba(108,140,255,.08); } .diff .file { color: var(--text); font-weight: 700; background: var(--panel2); padding-top: 5px; padding-bottom: 5px; }
+  .actions { display: flex; gap: 10px; margin-bottom: 14px; align-items: center; flex-wrap: wrap; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 550; font-size: 11.5px; text-transform: uppercase; letter-spacing: .5px; }
+  td.mono, .mono { font-family: var(--mono); font-size: 12px; }
+
+  .term { background: #050810; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .term .bar { display: flex; gap: 6px; padding: 9px 12px; border-bottom: 1px solid var(--line); align-items: center; background: var(--bg2); }
+  .term .bar i { width: 10px; height: 10px; border-radius: 50%; display: block; }
+  .term .bar span { margin-left: 8px; font: 11.5px var(--mono); color: var(--dim); }
+  .log { font: 12px/1.65 var(--mono); padding: 10px 12px; height: 600px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+  .log .t { color: var(--dim); } .log .err { color: #ff8d8e; } .log .ok { color: var(--good-t); }
+  .log .ag { padding: 0 5px; border-radius: 4px; font-size: 11px; }
+  .log .ag.red { background: rgba(220,60,61,.15); color: #ff9a9b; } .log .ag.blue { background: rgba(108,140,255,.16); color: #b8c7ff; }
+  .log .cursor { display: inline-block; width: 7px; height: 13px; background: var(--accent); vertical-align: -2px; animation: blink 1s steps(1) infinite; }
+
+  .empty { color: var(--muted); text-align: center; padding: 48px 16px; }
+  .empty .big { font-size: 15px; color: var(--text); margin-bottom: 6px; font-weight: 600; }
+  .msg { padding: 10px 13px; border-radius: 10px; font-size: 13px; margin-bottom: 12px; }
+  .msg.err { background: rgba(220,60,61,.1); border: 1px solid rgba(220,60,61,.4); color: #ffb3b4; }
+  .msg.ok { background: rgba(10,172,35,.1); border: 1px solid rgba(10,172,35,.4); color: #a6f0c6; }
+  .msg.note { background: var(--bg2); border: 1px solid var(--line); color: var(--muted); }
+
+  /* how it works */
+  .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .step { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .step .num { font: 700 12px var(--mono); color: var(--accent); }
+  .step h4 { margin: 4px 0 6px; font-size: 14.5px; }
+  .step p { margin: 0; color: var(--muted); font-size: 13px; }
+  .tech { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  footer { text-align: center; color: var(--dim); font-size: 12.5px; padding: 6px 0 30px; }
+  footer b { color: var(--muted); font-weight: 600; }
+
+  .toast { position: fixed; right: 22px; bottom: 22px; z-index: 60; background: var(--panel3); border: 1px solid var(--line2); border-radius: 12px; padding: 11px 15px; font-size: 13px; box-shadow: 0 12px 30px rgba(0,0,0,.45); transform: translateY(20px); opacity: 0; transition: all .3s; pointer-events: none; }
+  .toast.show { transform: none; opacity: 1; }
+
+  @keyframes pulse { 50% { opacity: .45; } }
+  @keyframes flow { to { background-position: 28px 0; } }
+  @keyframes shimmer { to { background-position: -200% 0; } }
+  @keyframes blink { 50% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+  @media (max-width: 1180px) {
+    .grid2, .hero, .overview { grid-template-columns: 1fr; }
+    .pipe { grid-template-columns: 1fr; gap: 6px; } .conn { width: 2px; height: 20px; margin: 0 auto; }
+    .steps { grid-template-columns: 1fr 1fr; } nav { display: none; }
+  }
+  @media print {
+    body { background: #fff; color: #111; } body::before, header nav, .noprint, .term, #scanCard, #pipeCard, .tabs, .filters, .actions { display: none !important; }
+    .card { box-shadow: none; border-color: #ccc; background: #fff; break-inside: avoid; }
+    .grid2 { grid-template-columns: 1fr; } details { break-inside: avoid; } details > .fbody { display: grid !important; }
+    [data-pane] { display: block !important; } [data-pane="raw"], [data-pane="recon"] { display: none !important; }
+    .finding, .code, .diff, .kpi, .ow, .step, .verdict { background: #fff !important; border-color: #ccc !important; color: #111 !important; }
+    .code pre, .diff div { color: #111 !important; } .muted, .hint, .lg .f { color: #555 !important; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-radar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12 18 6"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M16 7l3 3"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01" stroke-linecap="round" stroke-width="2.5"/></symbol>
+    <symbol id="i-scale" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3v18M5 21h14M6 7h12M6 7l-3 7a3 3 0 0 0 6 0L6 7Zm12 0-3 7a3 3 0 0 0 6 0l-3-7Z"/></symbol>
+    <symbol id="i-wrench" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0 5 5L21 13l-8 8-3-3 8-8-1.3-1.3a4 4 0 0 1-5-5L9 6l3 3 3-3-.3.3Z"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-half" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor"/></symbol>
+    <symbol id="i-loop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M17 2l3 3-3 3M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3M20 13v2a4 4 0 0 1-4 4H4"/></symbol>
+  </defs>
+</svg>
+
+<header>
+  <div class="hwrap">
+    <div class="logo"><svg width="20" height="20" style="color:#fff"><use href="#i-shield"/></svg></div>
+    <div class="brand"><h1>AI Security Enhancer</h1><p>Multi-agent red team · analysis · auto-remediation</p></div>
+    <nav><a href="#scanCard">Scan</a><a href="#pipeCard">Agents</a><a href="#overview">Overview</a><a href="#results">Findings</a><a href="#how">How it works</a></nav>
+    <span class="spacer"></span>
+    <span class="pill demo" id="demoBadge" hidden>DEMO MODE</span>
+    <span class="pill" title="AI model">__MODEL__</span>
+    <span class="pill" id="stateBadge"><span class="d"></span><span id="stateText">idle</span><span id="elapsed"></span></span>
+    <button class="btn ghost noprint" id="printBtn" style="padding:7px 12px" disabled title="Export the report as PDF">Export PDF</button>
+  </div>
+</header>
+
+<main>
+  <section class="card" id="scanCard">
+    <div class="hero">
+      <div>
+        <h3>Attack your code with <span class="grad">AI agents</span> before real attackers do.</h3>
+        <p class="lead">A recon agent maps the attack surface, four specialised red-team agents hunt for vulnerabilities in parallel,
+          an analyst verifies and scores them, then a fixer patches the code while a verifier tries to break each fix.</p>
+        <div class="feats"><span class="feat">8 cooperating agents</span><span class="feat">OWASP Top 10 · CWE · CVSS 3.1</span><span class="feat">Self-verifying fixes</span><span class="feat">Safe dry-run patches</span></div>
+      </div>
+      <form id="scanForm">
+        <label class="full" id="pathBox">Target path (a codebase you own)
+          <input type="text" id="path" placeholder="/Users/you/code/myapp" autocomplete="off" spellcheck="false">
+        </label>
+        <div class="full" id="uploadBox" hidden>
+          <div class="drop" id="drop">
+            <button type="button" class="btn ghost" id="pickFiles">Upload files</button>
+            <button type="button" class="btn ghost" id="pickFolder">Upload folder</button>
+            <span>or drag &amp; drop source files here · or paste code below</span>
+            <input type="file" id="fileIn" multiple hidden>
+            <input type="file" id="dirIn" webkitdirectory multiple hidden>
+          </div>
+          <div class="chips" id="chips"></div>
+          <input type="text" id="pasteName" value="app.py" placeholder="file name, e.g. app.py" autocomplete="off" spellcheck="false" style="margin-top:10px" aria-label="File name for pasted code">
+          <textarea id="paste" placeholder="Paste source code here (Python, JavaScript, PHP, Java, Go…)" spellcheck="false" style="margin-top:8px"></textarea>
+          <div class="notice" id="notice" style="margin-top:8px"></div>
+        </div>
+        <label id="effortBox">Analysis depth
+          <select id="effort"><option value="low">Low (fast)</option><option value="medium">Medium</option><option value="high" selected>High</option><option value="xhigh">Extra high</option><option value="max">Max</option></select>
+        </label>
+        <label>Fix / verify rounds
+          <select id="rounds"><option>1</option><option selected>2</option><option>3</option></select>
+        </label>
+        <label>Mode
+          <span class="switch"><input type="checkbox" id="demo" checked> Demo</span>
+        </label>
+        <div class="full" style="display:flex;gap:12px;align-items:center">
+          <button type="submit" class="btn" id="startBtn"><svg width="16" height="16"><use href="#i-bolt"/></svg>Launch scan</button>
+          <span class="hint" id="formHint"></span>
+        </div>
+      </form>
+    </div>
+    <div class="progress" aria-hidden="true"><div id="prog"></div></div>
+    <div class="progmeta"><span id="stageText">Ready</span><span id="progPct">0%</span></div>
+  </section>
+
+  <section class="card" id="pipeCard">
+    <h2>Agent pipeline <span class="sub">live status of every agent</span></h2>
+    <div class="pipe">
+      <div class="node blue" data-agent="recon"><div class="ic"><svg><use href="#i-radar"/></svg></div><div class="nm">Recon</div><div class="rl">Maps the attack surface</div><div class="dt"></div></div>
+      <div class="conn" data-conn="1"></div>
+      <div class="stack">
+        <div class="node red" data-agent="injection-attacker"><div class="ic"><svg><use href="#i-bolt"/></svg></div><div class="nm">Injection <span class="tag">RED</span></div><div class="rl">SQLi · RCE · SSTI · XSS</div><div class="dt"></div></div>
+        <div class="node red" data-agent="auth-attacker"><div class="ic"><svg><use href="#i-user"/></svg></div><div class="nm">Auth &amp; access <span class="tag">RED</span></div><div class="rl">IDOR · sessions · JWT · CSRF</div><div class="dt"></div></div>
+        <div class="node red" data-agent="data-exposure-attacker"><div class="ic"><svg><use href="#i-key"/></svg></div><div class="nm">Secrets &amp; crypto <span class="tag">RED</span></div><div class="rl">Keys · hashing · data leaks</div><div class="dt"></div></div>
+        <div class="node red" data-agent="server-side-attacker"><div class="ic"><svg><use href="#i-server"/></svg></div><div class="nm">Server-side <span class="tag">RED</span></div><div class="rl">Traversal · SSRF · deserialization</div><div class="dt"></div></div>
+      </div>
+      <div class="conn" data-conn="2"></div>
+      <div class="node blue" data-agent="analyst"><div class="ic"><svg><use href="#i-scale"/></svg></div><div class="nm">Analyst <span class="tag">BLUE</span></div><div class="rl">Validate · dedupe · CVSS</div><div class="dt"></div></div>
+      <div class="conn" data-conn="3"></div>
+      <div class="loop">
+        <div class="node blue" data-agent="fixer"><div class="ic"><svg><use href="#i-wrench"/></svg></div><div class="nm">Fixer <span class="tag">BLUE</span></div><div class="rl">Writes exact patches</div><div class="dt"></div></div>
+        <div class="cyc"><svg><use href="#i-loop"/></svg>re-attack loop</div>
+        <div class="node red" data-agent="verifier"><div class="ic"><svg><use href="#i-shield"/></svg></div><div class="nm">Verifier <span class="tag">RED</span></div><div class="rl">Tries to bypass each fix</div><div class="dt"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="overview" id="overview" hidden>
+    <div class="card">
+      <h2>Security posture</h2>
+      <div class="posture">
+        <div><div class="grade" id="gBefore">–</div><div class="score" id="sBefore"></div><div class="grade-l">Before</div></div>
+        <div class="arrowbig">→</div>
+        <div><div class="grade" id="gAfter">–</div><div class="score" id="sAfter"></div><div class="grade-l">After fixes</div></div>
+      </div>
+      <div class="delta" id="delta"></div>
+      <div class="kpis">
+        <div class="kpi"><div class="n" id="kFixed">0</div><div class="l">Verified fixed</div></div>
+        <div class="kpi"><div class="n" id="kRaw">0</div><div class="l">Raw → confirmed</div></div>
+        <div class="kpi"><div class="n" id="kRounds">0</div><div class="l">Fix rounds</div></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Findings by severity <span class="sub" id="sevTotal"></span></h2>
+      <div class="sevbar" id="sevbar" role="img"></div>
+      <div class="legend" id="legend"></div>
+      <div class="hint" style="margin-top:14px" id="riskSummary"></div>
+    </div>
+    <div class="card">
+      <h2>OWASP Top 10 (2021) coverage</h2>
+      <div class="owasp" id="owasp"></div>
+    </div>
+  </section>
+
+  <div class="grid2">
+    <section class="card" id="results">
+      <h2>Results</h2>
+      <div class="empty" id="emptyState"><div class="big">No scan yet</div>Click <b>Launch scan</b>. Demo mode replays a full scan of the bundled vulnerable Flask app, with no API key and no cost.</div>
+      <div id="resultsBody" hidden>
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-tab="findings">Findings <span class="count" id="cFind"></span></button>
+          <button class="tab" data-tab="patches">Patches <span class="count" id="cPatch"></span></button>
+          <button class="tab" data-tab="recon">Attack surface <span class="count" id="cRecon"></span></button>
+          <button class="tab" data-tab="raw">Red-team raw <span class="count" id="cRaw"></span></button>
+          <button class="tab" data-tab="other">Manual &amp; rejected <span class="count" id="cOther"></span></button>
+        </div>
+        <div data-pane="findings">
+          <div class="filters" id="filters"></div>
+          <div id="findings"></div>
+        </div>
+        <div data-pane="patches" hidden>
+          <div class="actions">
+            <button class="btn" id="applyBtn">Apply patches to disk</button>
+            <button class="btn ghost" id="dlBtn">Download fixes.diff</button>
+            <span class="hint" id="reportDir"></span>
+          </div>
+          <div id="applyMsg"></div>
+          <div class="diff" id="diff"></div>
+        </div>
+        <div data-pane="recon" hidden id="recon"></div>
+        <div data-pane="raw" hidden><table><thead><tr><th>Agent</th><th>Finding</th><th>Line</th><th>Example payload</th><th>Conf.</th></tr></thead><tbody id="raw"></tbody></table></div>
+        <div data-pane="other" hidden id="other"></div>
+      </div>
+    </section>
+
+    <section class="card noprint">
+      <h2>Live agent log</h2>
+      <div class="term">
+        <div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span>secenhancer — agents</span></div>
+        <div class="log" id="log"><span class="t">$ waiting for a scan </span><span class="cursor"></span></div>
+      </div>
+      <div class="hint" id="usage" style="margin-top:10px"></div>
+    </section>
+  </div>
+
+  <section class="card" id="how">
+    <h2>How it works</h2>
+    <div class="steps">
+      <div class="step"><div class="num">01 · RECON</div><h4>Map the attack surface</h4><p>Reads the codebase and lists every entry point, trust boundary and sensitive asset, then tells the attackers where to dig.</p></div>
+      <div class="step"><div class="num">02 · RED TEAM</div><h4>Parallel attack agents</h4><p>Four specialists (injection, auth, secrets/crypto, server-side) trace attacker input from source to sink and write example payloads.</p></div>
+      <div class="step"><div class="num">03 · ANALYSIS</div><h4>Verify &amp; score</h4><p>The analyst rejects false positives, merges duplicates, and gives each issue a CWE, an OWASP category and a CVSS 3.1 severity.</p></div>
+      <div class="step"><div class="num">04 · REMEDIATE</div><h4>Fix, then re-attack</h4><p>The fixer writes exact patches; the verifier tries to bypass them. Failed fixes go back to the fixer until they hold.</p></div>
+    </div>
+    <div class="tech">
+      <span class="chip">Python 3</span><span class="chip">Multi-agent orchestration</span><span class="chip">LLM structured outputs (JSON Schema)</span>
+      <span class="chip">Parallel execution</span><span class="chip">Atomic exact-match patching</span><span class="chip">Localhost-only, token-protected UI</span>
+    </div>
+  </section>
+
+  <footer>
+    <b>AI Security Enhancer</b> · College project<span id="team"></span> · For authorised testing of code you own.
+  </footer>
+</main>
+
+<div class="tip" id="tip"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+// ── Edit this list to credit your team in the footer ──
+const TEAM = [];
+
+const TOKEN = "__TOKEN__";
+const DEMO_PATH = "__DEMO_PATH__";
+const HOSTED = __HOSTED__;
+const MAX_CHARS = __MAX_CHARS__;
+const BACKEND = "__BACKEND__";
+const SEV = ["critical", "high", "medium", "low", "info"];
+const SEV_COLOR = { critical: "var(--critical)", high: "var(--serious)", medium: "var(--warning)", low: "var(--low)", info: "var(--info)" };
+const WEIGHT = { critical: 30, high: 15, medium: 7, low: 3, info: 0 };
+const OWASP = [["A01", "Broken Access Control"], ["A02", "Cryptographic Failures"], ["A03", "Injection"], ["A04", "Insecure Design"],
+  ["A05", "Security Misconfiguration"], ["A06", "Vulnerable Components"], ["A07", "Auth Failures"], ["A08", "Integrity Failures"],
+  ["A09", "Logging & Monitoring"], ["A10", "SSRF"]];
+const RED = new Set(["injection-attacker", "auth-attacker", "data-exposure-attacker", "server-side-attacker", "verifier"]);
+const AGENTS = ["recon", "injection-attacker", "auth-attacker", "data-exposure-attacker", "server-side-attacker", "analyst", "fixer", "verifier"];
+
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const icon = (id) => `<svg><use href="#i-${id}"/></svg>`;
+let jobId = null, uploads = {};
+let since = 0, polling = null, last = null, t0 = null, timer = null, sevFilter = "all";
+
+if (TEAM.length) $("#team").textContent = " · " + TEAM.join(", ");
+
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 3200); }
+
+async function api(path, body) {
+  const opts = { headers: { "X-Token": TOKEN } };
+  if (body) { opts.method = "POST"; opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
+  const r = await fetch(path, opts);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
+
+// ── form ──
+const syncDemo = () => {
+  const d = $("#demo").checked;
+  $("#path").disabled = d;
+  if (!HOSTED) { if (d) $("#path").value = DEMO_PATH; else if ($("#path").value === DEMO_PATH) $("#path").value = ""; }
+  $("#pathBox").hidden = HOSTED;
+  $("#uploadBox").hidden = !HOSTED || d;
+  $("#formHint").textContent = d ? "Scripted agents on the bundled vulnerable app. No API calls, instant."
+    : HOSTED ? "Live AI scan of your code. Takes 1–3 minutes." : "Live: your code is analysed by the AI model. .env and key files are never sent.";
+};
+if (BACKEND !== "claude") $("#effortBox").hidden = true;
+if (HOSTED) {
+  $("#notice").innerHTML = `Your code is sent to the free <b>Groq</b> AI API for analysis. Don't upload confidential code or real secrets.
+    <code>.env</code> and key files are never sent. Limit: ${MAX_CHARS.toLocaleString()} characters per scan.`;
+}
+
+// ── uploads (hosted) ──
+const CODE_EXT = /\.(py|js|mjs|cjs|ts|tsx|jsx|java|kt|go|rb|php|cs|rs|c|cc|cpp|h|hpp|swift|scala|sh|bash|sql|html|htm|vue|svelte|ya?ml|toml|ini|cfg|conf|xml|tf|gradle)$/i;
+const CODE_NAMES = new Set(["Dockerfile", "requirements.txt", "package.json", "Pipfile", "Gemfile", "go.mod", "pom.xml"]);
+const SKIP = /(^|\/)(\.git|node_modules|\.venv|venv|__pycache__|dist|build|vendor|\.next)\//;
+const totalChars = () => Object.values(uploads).reduce((a, t) => a + t.length, 0);
+function drawChips() {
+  const names = Object.keys(uploads);
+  $("#chips").innerHTML = names.map((n) => `<span class="chip">${esc(n)}<button type="button" data-rm="${esc(n)}" aria-label="Remove ${esc(n)}">×</button></span>`).join("")
+    + (names.length ? `<span class="hint" style="align-self:center">${names.length} file(s), ${totalChars().toLocaleString()} / ${MAX_CHARS.toLocaleString()} chars</span>` : "");
+}
+$("#chips").addEventListener("click", (e) => { const n = e.target.dataset?.rm; if (n !== undefined) { delete uploads[n]; drawChips(); } });
+async function addFiles(list) {
+  let skipped = 0;
+  for (const f of list) {
+    const name = (f.webkitRelativePath || f.name).replace(/^\/+/, "");
+    const base = name.split("/").pop();
+    if (SKIP.test(name) || /^\.env/.test(base) || /\.(pem|key|p12|pfx|jks)$/i.test(base) || (!CODE_EXT.test(base) && !CODE_NAMES.has(base)) || f.size > 200000) { skipped++; continue; }
+    uploads[name] = await f.text();
+  }
+  drawChips();
+  if (skipped) toast(`${skipped} file(s) skipped (not source code, secrets, or too large)`);
+}
+$("#pickFiles").addEventListener("click", () => $("#fileIn").click());
+$("#pickFolder").addEventListener("click", () => $("#dirIn").click());
+$("#fileIn").addEventListener("change", (e) => { addFiles(e.target.files); e.target.value = ""; });
+$("#dirIn").addEventListener("change", (e) => { addFiles(e.target.files); e.target.value = ""; });
+const drop = $("#drop");
+["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", (e) => addFiles(e.dataTransfer.files));
+if (HOSTED) $("#demo").checked = false;
+$("#demo").addEventListener("change", syncDemo); syncDemo();
+
+$("#scanForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const demo = $("#demo").checked;
+  const body = { demo, effort: $("#effort").value, rounds: +$("#rounds").value };
+  if (!demo && HOSTED) {
+    const files = { ...uploads };
+    if ($("#paste").value.trim()) files[$("#pasteName").value.trim() || "app.py"] = $("#paste").value;
+    if (!Object.keys(files).length) { $("#formHint").textContent = "Upload files or paste some code first."; return; }
+    const n = Object.values(files).reduce((a, t) => a + t.length, 0);
+    if (n > MAX_CHARS) { $("#formHint").textContent = `That's ${n.toLocaleString()} characters; the online limit is ${MAX_CHARS.toLocaleString()}. Remove some files.`; return; }
+    body.files = files;
+  } else if (!demo) {
+    if (!$("#path").value.trim()) { $("#formHint").textContent = "Enter a path to scan."; $("#path").focus(); return; }
+    body.path = $("#path").value.trim();
+  }
+  try { jobId = (await api("/api/scan", body)).job; }
+  catch (err) { $("#formHint").innerHTML = `<span style="color:#ff8d8e">${esc(err.message)}</span>`; return; }
+  resetView();
+  $("#startBtn").disabled = true;
+  clearInterval(polling); polling = setInterval(poll, 450); poll();
+});
+
+function resetView() {
+  since = 0; last = null; t0 = Date.now();
+  $("#log").innerHTML = ""; $("#resultsBody").hidden = true; $("#overview").hidden = true; $("#emptyState").hidden = false;
+  $("#emptyState").innerHTML = `<div class="big">Agents are working…</div>Watch the pipeline and the live log.`;
+  $("#applyMsg").innerHTML = ""; $("#printBtn").disabled = true;
+  document.querySelectorAll(".node").forEach((n) => { n.classList.remove("running", "done", "failed"); n.querySelector(".dt").textContent = ""; });
+  document.querySelectorAll(".conn").forEach((c) => c.className = "conn");
+  clearInterval(timer); timer = setInterval(() => { $("#elapsed").textContent = " · " + fmtTime((Date.now() - t0) / 1000); }, 250);
+}
+const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+function progress(agents, state) {
+  const st = (n) => agents[n]?.status;
+  const doneAtk = ["injection-attacker", "auth-attacker", "data-exposure-attacker", "server-side-attacker"].filter((n) => ["done", "failed"].includes(st(n))).length;
+  let p = 3, stage = "Starting…";
+  if (st("recon") === "running") { p = 8; stage = "Recon agent mapping the attack surface"; }
+  if (st("recon") === "done") { p = 15 + doneAtk * 9; stage = `Red team attacking (${doneAtk}/4 agents done)`; }
+  if (st("analyst") === "running") { p = 55; stage = "Analyst verifying and scoring findings"; }
+  if (st("analyst") === "done") { p = 62; stage = "Analysis complete"; }
+  if (st("fixer") === "running") { p = Math.max(p, 68); stage = `Fixer writing patches · ${agents.fixer.detail}`; }
+  if (st("verifier") === "running") { p = Math.max(p, 82); stage = `Verifier re-attacking patched code · ${agents.verifier.detail}`; }
+  if (state === "done") { p = 100; stage = "Scan complete"; }
+  if (state === "error") stage = "Scan failed";
+  $("#prog").style.width = p + "%"; $("#progPct").textContent = p + "%"; $("#stageText").textContent = stage;
+  // connectors
+  const conn = (i, live, done) => { const c = document.querySelector(`[data-conn="${i}"]`); c.className = "conn" + (done ? " done" : live ? " live" : ""); };
+  conn(1, st("recon") === "done" && doneAtk < 4, doneAtk === 4);
+  conn(2, doneAtk === 4 && st("analyst") === "running", st("analyst") === "done");
+  conn(3, st("analyst") === "done" && state === "running", state === "done" && st("fixer") === "done");
+}
+
+function logLine(ev) {
+  const t = new Date(ev.t * 1000).toLocaleTimeString([], { hour12: false });
+  let m = esc(ev.msg);
+  for (const a of AGENTS) m = m.replace(new RegExp(`\\b${a}\\b`), `<span class="ag ${RED.has(a) ? "red" : "blue"}">${a}</span>`);
+  m = m.replace(/^(\s*)(Recon|Analyst|Verifier) agent/, (_, s, n) => `${s}<span class="ag ${n === "Verifier" ? "red" : "blue"}">${n.toLowerCase()}</span> agent`)
+       .replace(/(fixer agent)/, `<span class="ag blue">fixer</span> agent`);
+  const cls = /ERROR|FAILED|did not apply/.test(ev.msg) ? "err" : /^Done|fixed \d+\/\d+/.test(ev.msg.trim()) ? "ok" : "";
+  return `<div class="${cls}"><span class="t">${t}</span>  ${m}</div>`;
+}
+
+async function poll() {
+  let s;
+  if (!jobId) return;
+  try { s = await api(`/api/status?job=${encodeURIComponent(jobId)}&since=${since}`); }
+  catch (err) { if (/unknown scan/.test(err.message)) { clearInterval(polling); clearInterval(timer); $("#startBtn").disabled = false; $("#emptyState").innerHTML = `<div class="msg err">${esc(err.message)}</div>`; } return; }
+  since = s.next;
+  const sb = $("#stateBadge"); sb.className = "pill " + s.state; $("#stateText").textContent = s.state;
+  $("#demoBadge").hidden = !s.demo;
+  const log = $("#log");
+  if (s.events.length) {
+    log.querySelector(".cursor")?.remove();
+    log.insertAdjacentHTML("beforeend", s.events.filter((e) => e.kind === "log").map(logLine).join(""));
+    if (s.state === "running") log.insertAdjacentHTML("beforeend", `<span class="cursor"></span>`);
+    log.scrollTop = log.scrollHeight;
+    if (!t0 && s.events[0]) t0 = s.events[0].t * 1000;
+  }
+  for (const [name, a] of Object.entries(s.agents)) {
+    const n = document.querySelector(`.node[data-agent="${CSS.escape(name)}"]`);
+    if (!n) continue;
+    n.classList.remove("running", "done", "failed"); n.classList.add(a.status);
+    n.querySelector(".dt").textContent = a.detail;
+  }
+  progress(s.agents, s.state);
+  if (s.state === "done" || s.state === "error") {
+    clearInterval(polling); clearInterval(timer); $("#startBtn").disabled = false;
+    if (s.state === "error") { $("#emptyState").innerHTML = `<div class="msg err">${esc(s.error)}</div>`; toast("Scan failed"); }
+    else { last = s; render(s.result, s.demo); toast(`Scan complete: ${s.result.analysis?.confirmed?.length || 0} confirmed findings`); }
+  }
+}
+
+// ── tabs ──
+document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => {
+  document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
+  document.querySelectorAll("[data-pane]").forEach((p) => p.hidden = p.dataset.pane !== t.dataset.tab);
+}));
+
+// ── posture scoring ──
+function posture(list) {
+  const s = Math.max(0, 100 - list.reduce((a, c) => a + WEIGHT[c.severity], 0));
+  return { s, g: s >= 90 ? "A" : s >= 75 ? "B" : s >= 60 ? "C" : s >= 40 ? "D" : "F" };
+}
+
+// ── tooltip ──
+const tip = $("#tip");
+function bindTip(el, html) {
+  el.addEventListener("mousemove", (e) => { tip.innerHTML = html; tip.style.display = "block"; tip.style.left = Math.min(e.clientX + 14, innerWidth - 300) + "px"; tip.style.top = (e.clientY + 14) + "px"; });
+  el.addEventListener("mouseleave", () => tip.style.display = "none");
+}
+
+function render(r, demo) {
+  $("#emptyState").hidden = true; $("#resultsBody").hidden = false; $("#overview").hidden = false; $("#printBtn").disabled = false;
+  const conf = (r.analysis?.confirmed || []).slice().sort((a, b) => SEV.indexOf(a.severity) - SEV.indexOf(b.severity) || b.cvss_score - a.cvss_score);
+  const ver = Object.fromEntries((r.verification?.results || []).map((v) => [v.finding_id, v]));
+  const fixesFor = {};
+  for (const f of r.fixes || []) { (fixesFor[f.finding_id] ||= []).push(f); (f.also_fixes || []).forEach((o) => (fixesFor[o] ||= []).push(f)); }
+  const statusOf = (c) => ver[c.id]?.status || (fixesFor[c.id] ? "unverified" : "not_fixed");
+  const open = conf.filter((c) => statusOf(c) !== "fixed");
+  const fixedN = conf.length - open.length;
+
+  // posture
+  const b = posture(conf), a = posture(open);
+  $("#gBefore").textContent = b.g; $("#gBefore").className = "grade g-" + b.g; $("#sBefore").textContent = `${b.s}/100`;
+  $("#gAfter").textContent = a.g; $("#gAfter").className = "grade g-" + a.g; $("#sAfter").textContent = `${a.s}/100`;
+  $("#delta").innerHTML = conf.length ? `Risk score improved by <b>+${a.s - b.s}</b> points · ${open.length} issue(s) still open` : "No confirmed issues";
+  $("#kFixed").textContent = `${fixedN}/${conf.length}`;
+  $("#kRaw").textContent = `${(r.raw_findings || []).length}→${conf.length}`;
+  $("#kRounds").textContent = r.fix_rounds;
+
+  // severity bar + legend
+  const counts = SEV.map((s) => ({ s, n: conf.filter((c) => c.severity === s).length, f: conf.filter((c) => c.severity === s && statusOf(c) === "fixed").length })).filter((x) => x.n);
+  $("#sevTotal").textContent = `${conf.length} confirmed`;
+  $("#sevbar").setAttribute("aria-label", counts.map((x) => `${x.n} ${x.s}`).join(", "));
+  $("#sevbar").innerHTML = counts.map((x) => `<div style="flex:${x.n};background:${SEV_COLOR[x.s]}"></div>`).join("");
+  [...$("#sevbar").children].forEach((el, i) => bindTip(el, `<b style="text-transform:capitalize">${counts[i].s}</b>: ${counts[i].n} finding(s)<br><span style="color:var(--muted)">${counts[i].f} verified fixed</span>`));
+  $("#legend").innerHTML = SEV.slice(0, 4).map((s) => {
+    const x = counts.find((c) => c.s === s) || { n: 0, f: 0 };
+    return `<div class="lg"><span class="sw" style="background:${SEV_COLOR[s]}"></span><span style="text-transform:capitalize">${s}</span><span class="c">${x.n}</span><span class="f">${x.f} fixed</span></div>`;
+  }).join("");
+  $("#riskSummary").textContent = r.analysis?.risk_summary || "";
+
+  // owasp
+  $("#owasp").innerHTML = OWASP.map(([code, name]) => {
+    const hits = conf.filter((c) => (c.owasp || "").startsWith(code));
+    const openN = hits.filter((c) => statusOf(c) !== "fixed").length;
+    const cls = hits.length ? "hit " + (openN ? "open" : "closed") : "";
+    const st = hits.length ? (openN ? `${openN} open` : `✓ ${hits.length}`) : "";
+    return `<div class="ow ${cls}" title="${esc(code + " " + name)}"><b>${code}</b><span class="on">${esc(name)}</span><span class="st">${st}</span></div>`;
+  }).join("");
+
+  // filters + findings
+  const drawFindings = () => {
+    const list = conf.filter((c) => sevFilter === "all" || (sevFilter === "open" ? statusOf(c) !== "fixed" : c.severity === sevFilter));
+    $("#findings").innerHTML = list.map((c) => findingCard(c, ver[c.id], fixesFor[c.id] || [], statusOf(c), r.raw_findings || [])).join("")
+      || `<div class="empty">No findings match this filter.</div>`;
+  };
+  const fopts = [["all", `All ${conf.length}`], ["open", `Still open ${open.length}`], ...counts.map((x) => [x.s, `${x.s[0].toUpperCase() + x.s.slice(1)} ${x.n}`])];
+  $("#filters").innerHTML = fopts.map(([k, l]) => `<button class="chipbtn ${k === sevFilter ? "on" : ""}" data-f="${k}">${esc(l)}</button>`).join("");
+  $("#filters").onclick = (e) => { const k = e.target.dataset?.f; if (!k) return; sevFilter = k; [...$("#filters").children].forEach((x) => x.classList.toggle("on", x.dataset.f === k)); drawFindings(); };
+  $("#cFind").textContent = conf.length;
+  drawFindings();
+
+  // patches
+  const diff = r.diff || "";
+  $("#cPatch").textContent = Object.keys(r.patched_files || {}).length;
+  $("#diff").innerHTML = diff ? diff.split("\n").map((l) => {
+    const cls = l.startsWith("+++") || l.startsWith("---") ? "file" : l.startsWith("@@") ? "hunk" : l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : "";
+    return `<div class="${cls}">${esc(l) || " "}</div>`;
+  }).join("") : `<div class="empty">No patches produced.</div>`;
+  $("#reportDir").textContent = r.report_dir ? `Report saved: ${r.report_dir}/report.md` : "";
+  const regs = r.verification?.regressions || [];
+  $("#applyBtn").hidden = HOSTED;
+  $("#applyBtn").disabled = !diff || demo || regs.length > 0;
+  $("#applyBtn").title = demo ? "Disabled in demo mode" : regs.length ? "Verifier flagged regressions" : "";
+  $("#applyMsg").innerHTML = demo ? `<div class="msg note">Apply is disabled in demo mode so the demo app stays vulnerable for the next run.</div>`
+    : HOSTED ? `<div class="msg note">The online version never changes your files. Download <code>fixes.diff</code> and apply it with <code>git apply fixes.diff</code>.</div>` : "";
+
+  // recon
+  const rc = r.recon || {};
+  $("#cRecon").textContent = (rc.entry_points || []).length;
+  $("#recon").innerHTML = `<p style="margin-top:0">${esc(rc.summary)}</p>
+    <div class="meta" style="margin-bottom:14px">${(rc.tech_stack || []).map((t) => `<span class="chip">${esc(t)}</span>`).join("")}</div>
+    <table><thead><tr><th>Entry point</th><th>Kind</th><th>Location</th></tr></thead><tbody>
+    ${(rc.entry_points || []).map((e) => `<tr><td class="mono">${esc(e.description)}</td><td>${esc(e.kind)}</td><td class="mono">${esc(e.file)}:${esc(e.line)}</td></tr>`).join("")}</tbody></table>
+    <div class="cols3" style="margin-top:16px">
+      <div class="blk"><h4>Trust boundaries</h4>${(rc.trust_boundaries || []).map((x) => `<p>• ${esc(x)}</p>`).join("")}</div>
+      <div class="blk"><h4>Sensitive assets</h4>${(rc.sensitive_assets || []).map((x) => `<p>• ${esc(x)}</p>`).join("")}</div>
+      <div class="blk"><h4>Hints for attackers</h4>${(rc.focus_hints || []).map((x) => `<p>• ${esc(x)}</p>`).join("")}</div>
+    </div>`;
+
+  // raw
+  const raw = r.raw_findings || [];
+  $("#cRaw").textContent = raw.length;
+  $("#raw").innerHTML = raw.map((f) => `<tr><td><span class="chip agent">${esc(f.agent)}</span></td><td><b>${esc(f.title)}</b><br><span class="hint">${esc(f.attack_scenario)}</span></td><td class="mono">${esc(f.line_start)}</td><td class="mono">${esc(f.exploit_payload)}</td><td>${esc(f.confidence)}</td></tr>`).join("");
+
+  // manual + rejected
+  const un = r.unfixable || [], rej = r.analysis?.rejected || [], errs = Object.entries(r.agent_errors || {});
+  $("#cOther").textContent = un.length + rej.length + regs.length;
+  const sec = (title, items) => `<div class="blk" style="margin-bottom:18px"><h4>${title}</h4>${items || "<p class='hint'>None.</p>"}</div>`;
+  $("#other").innerHTML =
+    sec("Needs manual remediation", un.map((u) => `<div class="msg note"><b class="mono" style="color:var(--text)">${esc(u.finding_id)}</b> — ${esc(u.reason)}</div>`).join(""))
+    + sec("Regressions flagged by verifier", regs.map((g) => `<div class="msg err mono">${esc(g.file)}:${esc(g.line)} (${esc(g.severity)}) ${esc(g.description)}</div>`).join(""))
+    + sec("Rejected as false positives", rej.map((x) => `<div class="msg note"><b style="color:var(--text)">${esc(x.title)}</b> — ${esc(x.reason)}</div>`).join(""))
+    + (errs.length ? sec("Agent errors", errs.map(([k, v]) => `<div class="msg err mono">${esc(k)}: ${esc(v)}</div>`).join("")) : "");
+
+  const u = r.usage || {};
+  $("#usage").textContent = demo ? "Demo mode · 0 API calls · $0.00" : BACKEND !== "claude" ?
+    `${u.calls} AI calls · ${(u.input_tokens || 0).toLocaleString()} in / ${(u.output_tokens || 0).toLocaleString()} out tokens · free tier` :
+    `${u.calls} API calls · ${((u.input_tokens || 0) + (u.cache_read_tokens || 0) + (u.cache_write_tokens || 0)).toLocaleString()} in / ${(u.output_tokens || 0).toLocaleString()} out tokens · est. $${u.estimated_cost_usd}`;
+}
+
+function findingCard(c, v, fixes, st, raw) {
+  const stIcon = st === "fixed" ? "check" : st === "not_fixed" ? "x" : "half";
+  const rawHit = raw.find((f) => f.file === c.file && f.line_start === c.line_start && f.exploit_payload);
+  const applied = fixes.filter((f) => f.applied);
+  const edits = applied.flatMap((f) => f.edits.map((e) => ({ ...e, round: f.round })));
+  const ba = edits.filter((e) => e.old.trim()).slice(0, 3).map((e) => `
+    <div class="ba">
+      <div class="code before"><div class="hd">${icon("x")}Vulnerable · ${esc(e.file)}</div><pre>${esc(e.old)}</pre></div>
+      <div class="code after"><div class="hd">${icon("check")}Patched · round ${esc(e.round)}</div><pre>${esc(e.new) || "<i>(removed)</i>"}</pre></div>
+    </div>`).join("");
+  const lastFix = fixes[fixes.length - 1];
+  return `<details class="finding">
+    <summary>
+      <span class="bar" style="background:${SEV_COLOR[c.severity]}"></span>
+      <span class="fid">${esc(c.id)}</span>
+      <span class="sev ${esc(c.severity)}">${esc(c.severity)} · ${esc(c.cvss_score)}</span>
+      <span><span class="ftitle">${esc(c.title)}</span><br><span class="loc">${esc(c.file)}:${esc(c.line_start)}</span></span>
+      <span class="cwe">${esc(c.cwe)}</span>
+      <span class="status ${esc(st)}">${icon(stIcon)}${esc(st.replace("_", " "))}</span>
+    </summary>
+    <div class="fbody">
+      <div class="meta"><span class="chip">${esc(c.owasp)}</span><span class="chip">${esc(c.cvss_vector)}</span>${(c.source_agents || []).map((a) => `<span class="chip agent">found by ${esc(a)}</span>`).join("")}</div>
+      <div class="cols3">
+        <div class="blk"><h4>How it's exploited</h4><p>${esc(c.exploitability)}</p>${rawHit ? `<p class="mono" style="margin-top:6px;color:#ffadae">${esc(rawHit.exploit_payload)}</p>` : ""}</div>
+        <div class="blk"><h4>Impact</h4><p>${esc(c.impact)}</p></div>
+        <div class="blk"><h4>Recommended fix</h4><p>${esc(c.fix_guidance)}</p></div>
+      </div>
+      ${ba}
+      ${lastFix ? `<div class="blk"><h4>What the fixer did ${lastFix.applied ? "" : "· <span style='color:#ff8d8e'>patch failed to apply</span>"}</h4><p>${esc(lastFix.explanation)}</p>${lastFix.residual_risk ? `<p style="color:var(--warning);margin-top:4px">Residual risk: ${esc(lastFix.residual_risk)}</p>` : ""}</div>` : ""}
+      ${v ? `<div class="verdict ${esc(v.status)}"><div class="blk"><h4>Verifier verdict: ${esc(v.status.replace("_", " "))}</h4><p>${esc(v.evidence)}</p><p class="mono hint" style="margin-top:4px">bypass attempted: ${esc(v.bypass_attempt)}</p></div></div>` : ""}
+    </div></details>`;
+}
+
+$("#dlBtn").addEventListener("click", () => {
+  if (!last?.result?.diff) return;
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([last.result.diff], { type: "text/x-diff" })), download: "fixes.diff" });
+  a.click(); URL.revokeObjectURL(a.href); toast("fixes.diff downloaded");
+});
+
+$("#printBtn").addEventListener("click", () => {
+  document.querySelectorAll("details.finding").forEach((d) => d.open = true);
+  window.print();
+});
+
+$("#applyBtn").addEventListener("click", async () => {
+  $("#applyBtn").disabled = true;
+  try {
+    const r = await api("/api/apply", { job: jobId });
+    $("#applyMsg").innerHTML = `<div class="msg ok">Patched ${r.written.length} file(s): ${r.written.map(esc).join(", ")}. Originals backed up to <span class="mono">${esc(r.backup)}</span>.</div>`;
+    toast("Patches applied");
+  } catch (err) { $("#applyMsg").innerHTML = `<div class="msg err">${esc(err.message)}</div>`; $("#applyBtn").disabled = false; }
+});
+
+// resume if a scan already ran
+api("/api/status?since=0").then((s) => { if (s.state !== "idle") { since = 0; $("#log").innerHTML = ""; polling = setInterval(poll, 450); poll(); } }).catch(() => {});
+</script>
+</body>
+</html>

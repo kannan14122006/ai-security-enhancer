@@ -1,0 +1,109 @@
+"""Role prompts for each agent in the pipeline."""
+
+import json
+
+RECON = """ROLE: Recon agent.
+Map the attack surface of the codebase above. Identify the tech stack, every entry point that accepts
+external input (HTTP routes, CLI args, message consumers, file/env readers, deserializers), trust
+boundaries, sensitive assets (credentials, PII, money, admin functions), and concrete hints telling the
+red-team agents where to dig. Return JSON only."""
+
+_ATTACK_COMMON = """
+METHOD: Think like an attacker targeting a local test instance of this code. For each candidate, trace
+attacker-controlled input from source to sink, check for sanitisation or guards on the way, and keep it
+only if it is actually reachable. For each finding give: the exact vulnerable code (quoted, no gutter),
+a concrete attack scenario, an example payload/request that would demonstrate it against a local test
+instance, and preconditions. Report at most 25 findings; return an empty list rather than speculate.
+
+RECON MAP (from the recon agent):
+{recon}
+
+Return JSON only."""
+
+ATTACKERS = {
+    "injection-attacker": """ROLE: Red-team agent — injection specialist.
+Hunt for: SQL/NoSQL/LDAP injection, OS command injection, code injection (eval/exec), server-side
+template injection, XSS (reflected/stored/DOM), header/CRLF injection, log injection, prompt injection
+into LLM calls, unsafe regex (ReDoS).""",
+    "auth-attacker": """ROLE: Red-team agent — authentication & access-control specialist.
+Hunt for: missing authentication, broken authorization / IDOR, privilege escalation, session fixation,
+weak session or JWT handling (alg=none, unsigned, no expiry), CSRF, password storage flaws, missing
+rate limiting on auth, insecure password reset, mass assignment.""",
+    "data-exposure-attacker": """ROLE: Red-team agent — secrets, crypto & data-exposure specialist.
+Hunt for: hard-coded credentials/API keys/tokens, weak or misused crypto (MD5/SHA1 for passwords, ECB,
+static IVs, homemade crypto), insecure randomness for security tokens, sensitive data in logs or error
+messages, verbose stack traces, PII leakage in responses, missing TLS verification.""",
+    "server-side-attacker": """ROLE: Red-team agent — server-side & configuration specialist.
+Hunt for: path traversal / arbitrary file read-write, unrestricted file upload, insecure deserialization
+(pickle, yaml.load, Java/PHP unserialize), SSRF, XXE, open redirect, debug mode / admin consoles left on,
+permissive CORS, missing security headers, insecure defaults in Docker/CI/infra config, risky or
+outdated dependency pins, resource exhaustion.""",
+}
+
+
+def attack_task(agent: str, recon: dict) -> str:
+    return ATTACKERS[agent] + _ATTACK_COMMON.format(recon=json.dumps(recon, indent=1))
+
+
+def analyst_task(raw: list[dict]) -> str:
+    return f"""ROLE: Security analyst agent.
+Several red-team agents attacked the codebase above and reported the raw findings below. Your job:
+1. Verify each finding against the actual code. Reject false positives, unreachable paths, and issues
+   already mitigated — say why in `rejected`.
+2. Merge duplicates (same root cause) into one confirmed finding; list every reporting agent in
+   `source_agents`.
+3. For each confirmed finding assign an id (SEC-001, SEC-002, ... ordered by severity), CWE, OWASP Top 10
+   (2021) category, a CVSS v3.1 vector and base score, and a severity consistent with that score.
+4. Write precise `fix_guidance` naming the secure pattern to use (e.g. parameterised queries, not
+   "sanitise input").
+5. Summarise overall risk in `risk_summary`.
+
+RAW FINDINGS:
+{json.dumps(raw, indent=1)}
+
+Return JSON only."""
+
+
+def fix_task(findings: list[dict], feedback: list[dict] | None = None) -> str:
+    fb = ""
+    if feedback:
+        fb = f"""
+A previous fix attempt was verified and these findings are NOT fully fixed yet. The code above already
+contains the earlier patches; build on it. Verifier feedback:
+{json.dumps(feedback, indent=1)}
+"""
+    return f"""ROLE: Remediation engineer agent.
+Write minimal, production-quality patches for the confirmed findings below against the code above.
+Rules for `edits`:
+- `old` must be copied EXACTLY from the current file (no line-number gutter), and must occur exactly
+  once in that file — include enough surrounding lines to make it unique.
+- `new` is the full replacement text for that span, keeping the file's indentation and style.
+- Edits to existing files only. Add needed imports via an edit too.
+- Never let two fixes touch overlapping text. If findings share code, fix them in one entry and list
+  the others in `also_fixes`.
+- Prefer standard-library or already-used libraries; list anything new in `new_dependencies`.
+- Read secrets from environment variables / config rather than hard-coding replacements.
+- Preserve existing behaviour for legitimate input.
+If a finding cannot be safely fixed in code (needs infra change, design decision), put it in
+`unfixable` with the reason.
+{fb}
+FINDINGS:
+{json.dumps(findings, indent=1)}
+
+Return JSON only."""
+
+
+def verify_task(findings: list[dict], fixes: list[dict]) -> str:
+    return f"""ROLE: Verification agent (adversarial re-test).
+The code above is the PATCHED codebase. For every finding below, try to bypass the fix as an attacker
+would (encoding tricks, alternate entry points, edge cases) and decide: fixed, partially_fixed, or
+not_fixed, with evidence. Also check the patches for regressions: new vulnerabilities, broken logic,
+syntax errors, missing imports. Report regressions only if real.
+
+FINDINGS:
+{json.dumps(findings, indent=1)}
+
+APPLIED FIXES (explanations):
+{json.dumps(fixes, indent=1)}
+
+Return JSON only."""

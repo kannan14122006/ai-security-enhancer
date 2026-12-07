@@ -30,6 +30,8 @@ GROQ_URL = os.environ.get("GROQ_BASE_URL", "https://api.groq.com/openai/v1") + "
 MODEL = CLAUDE_MODEL if BACKEND == "claude" else GROQ_MODEL
 # Free-tier rate limits are tight, so the hosted backend runs agents one at a time.
 PARALLEL = BACKEND == "claude"
+# Free-tier requests are capped (~8k tokens/minute), so ask each attacker for fewer, terser findings.
+MAX_FINDINGS = 25 if BACKEND == "claude" else 8
 
 # Identical for every agent so the cached prefix (system + code bundle) is shared.
 SYSTEM_PROMPT = """You are one agent in an authorized, defensive application-security pipeline.
@@ -185,6 +187,9 @@ def _groq_post(body: dict, key: str, log=None) -> dict:
                     log(f"  rate limited by the free AI tier, waiting {wait:.0f}s...")
                 time.sleep(wait)
                 continue
+            if e.code == 413:
+                raise BackendError("This code is too large for the free AI tier's per-minute limit. "
+                                   "Scan fewer or smaller files.") from None
             if e.code == 401:
                 raise BackendError("Groq rejected the API key (401). Check GROQ_API_KEY.") from None
             raise BackendError(f"Groq API error {e.code}: {detail}") from None

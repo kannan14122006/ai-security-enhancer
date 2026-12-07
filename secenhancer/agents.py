@@ -2,6 +2,36 @@
 
 import json
 
+from . import llm
+
+
+def _cut(v, n: int):
+    v = str(v or "")
+    return v if len(v) <= n else v[: n - 1] + "…"
+
+
+def _dump(x) -> str:
+    # Compact JSON: every agent already sees the code, so the hand-offs stay small (free-tier token limits).
+    return json.dumps(x, separators=(",", ":"), ensure_ascii=False)
+
+
+def compact_raw(raw: list[dict]) -> list[dict]:
+    return [{"n": i, "agent": f.get("agent"), "title": f.get("title"), "class": f.get("vuln_class"), "cwe": f.get("cwe"),
+             "file": f.get("file"), "lines": [f.get("line_start"), f.get("line_end")], "confidence": f.get("confidence"),
+             "scenario": _cut(f.get("attack_scenario"), 220), "payload": _cut(f.get("exploit_payload"), 120)}
+            for i, f in enumerate(raw, 1)]
+
+
+def compact_findings(findings: list[dict], guidance: bool = True) -> list[dict]:
+    out = []
+    for c in findings:
+        d = {"id": c.get("id"), "title": c.get("title"), "cwe": c.get("cwe"), "severity": c.get("severity"),
+             "file": c.get("file"), "lines": [c.get("line_start"), c.get("line_end")]}
+        if guidance:
+            d["fix_guidance"] = _cut(c.get("fix_guidance"), 400)
+        out.append(d)
+    return out
+
 RECON = """ROLE: Recon agent.
 Map the attack surface of the codebase above. Identify the tech stack, every entry point that accepts
 external input (HTTP routes, CLI args, message consumers, file/env readers, deserializers), trust
@@ -13,7 +43,8 @@ METHOD: Think like an attacker targeting a local test instance of this code. For
 attacker-controlled input from source to sink, check for sanitisation or guards on the way, and keep it
 only if it is actually reachable. For each finding give: the exact vulnerable code (quoted, no gutter),
 a concrete attack scenario, an example payload/request that would demonstrate it against a local test
-instance, and preconditions. Report at most 25 findings; return an empty list rather than speculate.
+instance, and preconditions. Keep every text field brief (one or two sentences). Report at most
+{max_findings} findings, the most severe first; return an empty list rather than speculate.
 
 RECON MAP (from the recon agent):
 {recon}
@@ -42,7 +73,7 @@ outdated dependency pins, resource exhaustion.""",
 
 
 def attack_task(agent: str, recon: dict) -> str:
-    return ATTACKERS[agent] + _ATTACK_COMMON.format(recon=json.dumps(recon, indent=1))
+    return ATTACKERS[agent] + _ATTACK_COMMON.format(recon=_dump(recon), max_findings=llm.MAX_FINDINGS)
 
 
 def analyst_task(raw: list[dict]) -> str:
@@ -58,8 +89,8 @@ Several red-team agents attacked the codebase above and reported the raw finding
    "sanitise input").
 5. Summarise overall risk in `risk_summary`.
 
-RAW FINDINGS:
-{json.dumps(raw, indent=1)}
+RAW FINDINGS (compact; the quoted code is in the listing above):
+{_dump(compact_raw(raw))}
 
 Return JSON only."""
 
@@ -70,7 +101,7 @@ def fix_task(findings: list[dict], feedback: list[dict] | None = None) -> str:
         fb = f"""
 A previous fix attempt was verified and these findings are NOT fully fixed yet. The code above already
 contains the earlier patches; build on it. Verifier feedback:
-{json.dumps(feedback, indent=1)}
+{_dump(feedback)}
 """
     return f"""ROLE: Remediation engineer agent.
 Write minimal, production-quality patches for the confirmed findings below against the code above.
@@ -88,7 +119,7 @@ If a finding cannot be safely fixed in code (needs infra change, design decision
 `unfixable` with the reason.
 {fb}
 FINDINGS:
-{json.dumps(findings, indent=1)}
+{_dump(compact_findings(findings))}
 
 Return JSON only."""
 
@@ -101,9 +132,10 @@ not_fixed, with evidence. Also check the patches for regressions: new vulnerabil
 syntax errors, missing imports. Report regressions only if real.
 
 FINDINGS:
-{json.dumps(findings, indent=1)}
+{_dump(compact_findings(findings, guidance=False))}
 
-APPLIED FIXES (explanations):
-{json.dumps(fixes, indent=1)}
+APPLIED FIXES (explanations; the patched code is in the listing above):
+{_dump([{"finding_id": f.get("finding_id"), "also_fixes": f.get("also_fixes", []),
+         "explanation": _cut(f.get("explanation"), 300)} for f in fixes])}
 
 Return JSON only."""

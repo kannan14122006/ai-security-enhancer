@@ -99,7 +99,27 @@ def run(cb: Codebase, effort: str = "high", max_rounds: int = 2, fix: bool = Tru
     if not fix or not confirmed:
         return r
 
-    # 4. Fix / verify loop
+    # 4. Fix / verify loop. A failure here keeps the findings instead of losing the whole scan.
+    try:
+        _fix_loop(r, cb, confirmed, effort, max_rounds, call)
+    except Exception as e:
+        r.agent_errors["fixer/verifier"] = f"{type(e).__name__}: {e}"
+        for n in ("fixer", "verifier"):
+            agent_state(n, "failed", "see log")
+        log(f"Fix/verify phase stopped early ({e}). Findings above are still valid; "
+            "patches applied so far are in the diff.")
+    _done_log()
+    return r
+
+
+def _done_log() -> None:
+    u = USAGE.as_dict()
+    log(f"Done. {u['calls']} API calls, {u['input_tokens'] + u['cache_read_tokens'] + u['cache_write_tokens']:,} input / "
+        f"{u['output_tokens']:,} output tokens, "
+        + (f"est. ${u['estimated_cost_usd']:.2f}" if llm.BACKEND == "claude" else "free tier ($0.00)"))
+
+
+def _fix_loop(r: RunResult, cb: Codebase, confirmed: list, effort: str, max_rounds: int, call) -> None:
     pending, feedback = confirmed, None
     by_id = {f["id"]: f for f in confirmed}
     for rnd in range(1, max_rounds + 1):
@@ -151,8 +171,3 @@ def run(cb: Codebase, effort: str = "high", max_rounds: int = 2, fix: bool = Tru
         feedback = retry + [{"regression": g} for g in r.verification["regressions"]]
         if not pending and r.verification["regressions"]:
             pending = confirmed  # regressions only: let the fixer see everything
-    u = USAGE.as_dict()
-    log(f"Done. {u['calls']} API calls, {u['input_tokens'] + u['cache_read_tokens'] + u['cache_write_tokens']:,} input / "
-        f"{u['output_tokens']:,} output tokens, "
-        + (f"est. ${u['estimated_cost_usd']:.2f}" if llm.BACKEND == "claude" else "free tier ($0.00)"))
-    return r

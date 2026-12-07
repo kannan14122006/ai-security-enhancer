@@ -213,15 +213,26 @@ def _call_groq(agent: str, task: str, schema: dict, code_context: str | None) ->
     else:
         body["response_format"] = {"type": "json_object"}
 
-    try:
-        resp = _groq_post(body, key, log)
-    except BackendError as e:
-        if _json_schema_ok and "json_schema" in str(e):  # model without strict schema support
-            _json_schema_ok = False
-            body["response_format"] = {"type": "json_object"}
+    resp = None
+    for attempt in range(3):
+        try:
             resp = _groq_post(body, key, log)
-        else:
+            break
+        except BackendError as e:
+            msg = str(e)
+            if "json_validate_failed" in msg or "Failed to generate JSON" in msg:
+                # The model's output didn't match the schema; retry, then relax to plain JSON mode.
+                log(f"  {agent}: AI returned malformed JSON, retrying...")
+                if attempt >= 1:
+                    body["response_format"] = {"type": "json_object"}
+                continue
+            if _json_schema_ok and "json_schema" in msg and "response_format" in msg:
+                _json_schema_ok = False  # model without strict schema support
+                body["response_format"] = {"type": "json_object"}
+                continue
             raise
+    if resp is None:
+        raise BackendError(f"{agent}: the AI could not produce valid output after 3 tries")
     u = resp.get("usage") or {}
     USAGE.add_counts(u.get("prompt_tokens", 0), u.get("completion_tokens", 0))
     choice = resp["choices"][0]

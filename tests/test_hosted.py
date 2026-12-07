@@ -52,3 +52,42 @@ class GroqTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GroqRetryTests(unittest.TestCase):
+    def test_malformed_json_is_retried_then_relaxed(self):
+        import io, urllib.error
+        def bad():
+            return urllib.error.HTTPError("u", 400, "bad", {}, io.BytesIO(
+                b'{"error":{"message":"Failed to generate JSON.","code":"json_validate_failed"}}'))
+        ok = GroqTests._resp(None, '{"entry_points": [], "tech_stack": ["py"]}')
+        seen = []
+
+        def fake(req, timeout=0):
+            seen.append(json.loads(req.data)["response_format"]["type"])
+            if len(seen) < 3:
+                raise bad()
+            return ok
+        with mock.patch.dict(os.environ, {"GROQ_API_KEY": "k"}), \
+             mock.patch("urllib.request.urlopen", side_effect=fake), \
+             mock.patch("secenhancer.orchestrator.log"):
+            r = llm._call_groq("recon", "t", schemas.RECON, None)
+        self.assertEqual(r["tech_stack"], ["py"])
+        self.assertEqual(seen, ["json_schema", "json_schema", "json_object"])
+
+
+class FixPhaseFailureTests(unittest.TestCase):
+    def test_findings_survive_fixer_crash(self):
+        from pathlib import Path
+        from secenhancer import orchestrator
+        from secenhancer.demo_data import make_demo_call
+        cb = Codebase.load(Path(__file__).parent.parent / "demo" / "vulnerable_app", 600_000)
+        demo = make_demo_call(cb, delay=0)
+
+        def call(agent, *a, **k):
+            if agent == "fixer":
+                raise llm.BackendError("boom")
+            return demo(agent, *a, **k)
+        r = orchestrator.run(cb, call=call)
+        self.assertEqual(len(r.analysis["confirmed"]), 9)
+        self.assertIn("fixer/verifier", r.agent_errors)

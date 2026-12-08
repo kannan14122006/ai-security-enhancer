@@ -97,6 +97,35 @@ class GroqRetryTests(unittest.TestCase):
         self.assertEqual(seen, ["json_schema", "json_schema", "json_object"])
 
 
+    def test_413_retries_once_with_smaller_allowance(self):
+        import io, urllib.error
+        ok = GroqTests._resp(None, '{"entry_points": [], "tech_stack": ["py"]}')
+        seen = []
+
+        def fake(req, timeout=0):
+            seen.append(json.loads(req.data)["max_completion_tokens"])
+            if len(seen) == 1:
+                raise urllib.error.HTTPError("u", 413, "big", {}, io.BytesIO(
+                    b'{"error":{"message":"Limit 8000, Requested 8554"}}'))
+            return ok
+        with mock.patch.dict(os.environ, {"GROQ_API_KEY": "k"}), \
+             mock.patch("urllib.request.urlopen", side_effect=fake), \
+             mock.patch("time.sleep"), mock.patch("secenhancer.orchestrator.log"):
+            r = llm._call_groq("recon", "t", schemas.RECON, None)
+        self.assertEqual(r["tech_stack"], ["py"])
+        self.assertEqual(seen[0], 16000)
+        self.assertLess(seen[1], 8000)
+
+    def test_413_twice_gives_friendly_error(self):
+        import io, urllib.error
+        def fake(req, timeout=0):
+            raise urllib.error.HTTPError("u", 413, "big", {}, io.BytesIO(b'{"error":{"message":"Requested 9000"}}'))
+        with mock.patch.dict(os.environ, {"GROQ_API_KEY": "k"}), \
+             mock.patch("urllib.request.urlopen", side_effect=fake), \
+             mock.patch("time.sleep"), mock.patch("secenhancer.orchestrator.log"):
+            with self.assertRaisesRegex(llm.BackendError, "9000 tokens requested"):
+                llm._call_groq("recon", "t", schemas.RECON, None)
+
 class FixPhaseFailureTests(unittest.TestCase):
     def test_findings_survive_fixer_crash(self):
         from pathlib import Path

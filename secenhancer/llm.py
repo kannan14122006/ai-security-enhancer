@@ -175,6 +175,7 @@ _json_schema_ok = True  # flips to False if the model rejects strict json_schema
 
 def _groq_post(body: dict, key: str, log=None) -> dict:
     data = json.dumps(body).encode()
+    shrunk = False
     for attempt in range(8):
         req = urllib.request.Request(GROQ_URL, data=data, method="POST", headers={
             "Authorization": f"Bearer {key}", "Content-Type": "application/json",
@@ -190,6 +191,18 @@ def _groq_post(body: dict, key: str, log=None) -> dict:
                 if log:
                     log(f"  rate limited by the free AI tier, waiting {wait:.0f}s...")
                 time.sleep(wait)
+                continue
+            if e.code == 413 and not shrunk:
+                # Groq counts the output allowance (and recent usage) against the per-minute limit, so ask
+                # for a smaller allowance that fits next to the prompt and wait for the window to reset.
+                shrunk = True
+                est_in = len(data) // 3
+                body["max_completion_tokens"] = max(2000, min(body.get("max_completion_tokens", 16000),
+                                                              7600 - est_in))
+                data = json.dumps(body).encode()
+                if log:
+                    log("  request near the free-tier limit, waiting 60s and retrying smaller...")
+                time.sleep(60)
                 continue
             if e.code == 413:
                 m = re.search(r"Requested (\d+)", detail)

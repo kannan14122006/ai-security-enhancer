@@ -50,6 +50,27 @@ class GroqTests(unittest.TestCase):
                 llm._call_groq("recon", "t", schemas.RECON, None)
 
 
+class AnalystBudget(unittest.TestCase):
+    def test_handoff_fits_free_tier_budget(self):
+        from secenhancer import agents
+        raw = []
+        for i in range(32):
+            raw.append({"agent": f"a{i % 4}", "title": f"Finding number {i} with a reasonably long title here",
+                        "vuln_class": "SQL injection", "cwe": f"CWE-{89 + i % 6}", "file": "app.py",
+                        "line_start": i % 12, "line_end": i % 12 + 2, "vulnerable_code": "x" * 200,
+                        "attack_scenario": "An attacker sends a crafted request that reaches the sink unsanitised. " * 5,
+                        "exploit_payload": "curl 'http://localhost/x?q=' + payload " * 6, "preconditions": "none",
+                        "confidence": ["low", "medium", "high"][i % 3]})
+        items = agents.compact_raw(raw, 9000)
+        self.assertLessEqual(len(agents._dump(items)), 9000)
+        self.assertTrue(items and all(it["confidence"] == "high" for it in items[:3]))  # most confident kept first
+        self.assertEqual(len(agents.compact_raw(raw)), 32)  # no budget: nothing dropped
+        # exact duplicates (same file, CWE, line) from two agents merge into one entry
+        dup = [dict(raw[0], agent="x"), dict(raw[0], agent="y")]
+        merged = agents.compact_raw(dup, 9000)
+        self.assertEqual([m["agent"] for m in merged], ["x, y"])
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -91,3 +112,4 @@ class FixPhaseFailureTests(unittest.TestCase):
         r = orchestrator.run(cb, call=call)
         self.assertEqual(len(r.analysis["confirmed"]), 9)
         self.assertIn("fixer/verifier", r.agent_errors)
+

@@ -91,6 +91,10 @@ def run(cb: Codebase, effort: str = "high", max_rounds: int = 2, fix: bool = Tru
 
     # 3. Analyst triage
     log(f"Analyst agent triaging {len(r.raw_findings)} raw findings...")
+    if llm.ANALYST_BUDGET is not None:
+        kept = len(agents.compact_raw(r.raw_findings, llm.ANALYST_BUDGET))
+        if kept < len(r.raw_findings):
+            log(f"  merged duplicates / trimmed to {kept} to fit the free AI tier")
     agent_state("analyst", "running")
     r.analysis = call("analyst", agents.analyst_task(r.raw_findings), schemas.ANALYSIS, ctx, effort)
     confirmed = r.analysis["confirmed"]

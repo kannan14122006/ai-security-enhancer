@@ -8,6 +8,7 @@ Two backends, chosen with SECENHANCER_BACKEND (default: claude if ANTHROPIC_API_
 from __future__ import annotations
 
 import json
+import re
 import os
 import random
 import threading
@@ -32,6 +33,9 @@ MODEL = CLAUDE_MODEL if BACKEND == "claude" else GROQ_MODEL
 PARALLEL = BACKEND == "claude"
 # Free-tier requests are capped (~8k tokens/minute), so ask each attacker for fewer, terser findings.
 MAX_FINDINGS = 25 if BACKEND == "claude" else 8
+# Size budget (characters of compact JSON) for the raw findings handed to the analyst. The free Groq tier
+# rejects any single request over its 8,000 tokens-per-minute limit, so the hand-off must stay small.
+ANALYST_BUDGET = None if BACKEND == "claude" else 9000
 
 # Identical for every agent so the cached prefix (system + code bundle) is shared.
 SYSTEM_PROMPT = """You are one agent in an authorized, defensive application-security pipeline.
@@ -188,8 +192,10 @@ def _groq_post(body: dict, key: str, log=None) -> dict:
                 time.sleep(wait)
                 continue
             if e.code == 413:
-                raise BackendError("This code is too large for the free AI tier's per-minute limit. "
-                                   "Scan fewer or smaller files.") from None
+                m = re.search(r"Requested (\d+)", detail)
+                raise BackendError("This code is too large for the free AI tier's per-minute limit"
+                                   + (f" ({m.group(1)} tokens requested)" if m else "")
+                                   + ". Scan fewer or smaller files.") from None
             if e.code == 401:
                 raise BackendError("Groq rejected the API key (401). Check GROQ_API_KEY.") from None
             raise BackendError(f"Groq API error {e.code}: {detail}") from None

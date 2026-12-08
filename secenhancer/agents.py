@@ -15,11 +15,41 @@ def _dump(x) -> str:
     return json.dumps(x, separators=(",", ":"), ensure_ascii=False)
 
 
-def compact_raw(raw: list[dict]) -> list[dict]:
-    return [{"n": i, "agent": f.get("agent"), "title": f.get("title"), "class": f.get("vuln_class"), "cwe": f.get("cwe"),
-             "file": f.get("file"), "lines": [f.get("line_start"), f.get("line_end")], "confidence": f.get("confidence"),
-             "scenario": _cut(f.get("attack_scenario"), 220), "payload": _cut(f.get("exploit_payload"), 120)}
-            for i, f in enumerate(raw, 1)]
+_CONF = {"high": 0, "medium": 1, "low": 2}
+
+
+def compact_raw(raw: list[dict], budget: int | None = None) -> list[dict]:
+    """Shrink raw findings for the analyst. With a budget (chars of compact JSON): merge exact duplicates,
+    shorten free-text fields, then keep the most confident findings until the hand-off fits."""
+    if budget is not None:
+        merged: dict = {}
+        for f in raw:
+            k = (f.get("file"), str(f.get("cwe")).upper(), f.get("line_start"))
+            if k in merged:
+                agents = merged[k].setdefault("_agents", [merged[k].get("agent")])
+                if f.get("agent") not in agents:
+                    agents.append(f.get("agent"))
+            else:
+                merged[k] = dict(f)
+        raw = sorted(merged.values(), key=lambda f: _CONF.get(f.get("confidence"), 3))
+
+    def build(scen: int, pay: int) -> list[dict]:
+        return [{"n": i, "agent": ", ".join(f["_agents"]) if f.get("_agents") else f.get("agent"),
+                 "title": f.get("title"), "class": f.get("vuln_class"), "cwe": f.get("cwe"), "file": f.get("file"),
+                 "lines": [f.get("line_start"), f.get("line_end")], "confidence": f.get("confidence"),
+                 "scenario": _cut(f.get("attack_scenario"), scen), "payload": _cut(f.get("exploit_payload"), pay)}
+                for i, f in enumerate(raw, 1)]
+
+    items = build(220, 120)
+    if budget is None:
+        return items
+    for scen, pay in ((140, 80), (80, 40)):
+        if len(_dump(items)) <= budget:
+            return items
+        items = build(scen, pay)
+    while len(items) > 1 and len(_dump(items)) > budget:
+        items.pop()  # least confident last
+    return items
 
 
 def compact_findings(findings: list[dict], guidance: bool = True) -> list[dict]:
@@ -90,7 +120,7 @@ Several red-team agents attacked the codebase above and reported the raw finding
 5. Summarise overall risk in `risk_summary`.
 
 RAW FINDINGS (compact; the quoted code is in the listing above):
-{_dump(compact_raw(raw))}
+{_dump(compact_raw(raw, llm.ANALYST_BUDGET))}
 
 Return JSON only."""
 

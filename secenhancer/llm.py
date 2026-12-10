@@ -36,6 +36,8 @@ MAX_FINDINGS = 25 if BACKEND == "claude" else 8
 # Size budget (characters of compact JSON) for the raw findings handed to the analyst. The free Groq tier
 # rejects any single request over its 8,000 tokens-per-minute limit, so the hand-off must stay small.
 ANALYST_BUDGET = None if BACKEND == "claude" else 9000
+# The fixer writes long answers; on the free tier, patch a few findings per call so no answer is cut off.
+FIX_BATCH = None if BACKEND == "claude" else 5
 
 # Identical for every agent so the cached prefix (system + code bundle) is shared.
 SYSTEM_PROMPT = """You are one agent in an authorized, defensive application-security pipeline.
@@ -175,7 +177,7 @@ _json_schema_ok = True  # flips to False if the model rejects strict json_schema
 
 def _groq_post(body: dict, key: str, log=None) -> dict:
     data = json.dumps(body).encode()
-    shrunk = False
+    shrunk = 0
     for attempt in range(8):
         req = urllib.request.Request(GROQ_URL, data=data, method="POST", headers={
             "Authorization": f"Bearer {key}", "Content-Type": "application/json",
@@ -192,16 +194,17 @@ def _groq_post(body: dict, key: str, log=None) -> dict:
                     log(f"  rate limited by the free AI tier, waiting {wait:.0f}s...")
                 time.sleep(wait)
                 continue
-            if e.code == 413 and not shrunk:
-                # Groq counts the output allowance (and recent usage) against the per-minute limit, so ask
-                # for a smaller allowance that fits next to the prompt and wait for the window to reset.
-                shrunk = True
-                est_in = len(data) // 3
-                body["max_completion_tokens"] = max(2000, min(body.get("max_completion_tokens", 16000),
-                                                              7600 - est_in))
-                data = json.dumps(body).encode()
+            if e.code == 413 and shrunk < 2:
+                # Groq counts recent usage and part of the output allowance against the per-minute limit.
+                # First wait for the window to reset; only if that fails, ask for a smaller allowance.
+                shrunk += 1
+                if shrunk == 2:
+                    est_in = len(data) // 3
+                    body["max_completion_tokens"] = max(4000, min(body.get("max_completion_tokens", 16000),
+                                                                  7600 - est_in))
+                    data = json.dumps(body).encode()
                 if log:
-                    log("  request near the free-tier limit, waiting 60s and retrying smaller...")
+                    log("  request near the free-tier limit, waiting 60s and retrying...")
                 time.sleep(60)
                 continue
             if e.code == 413:

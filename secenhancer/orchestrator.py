@@ -130,21 +130,40 @@ def _fix_loop(r: RunResult, cb: Codebase, confirmed: list, effort: str, max_roun
         r.rounds = rnd
         log(f"Round {rnd}: fixer agent patching {len(pending)} findings...")
         agent_state("fixer", "running", f"round {rnd}")
-        out = call("fixer", agents.fix_task(pending, feedback), schemas.FIX, cb.render(), effort)
-        r.unfixable.extend(u for u in out["unfixable"] if u not in r.unfixable)
-        applied = []
-        for fx in out["fixes"]:
-            res = apply_edits(cb, fx["finding_id"], fx["edits"])
-            r.edit_results.extend(res)
-            fx["round"] = rnd
-            fx["applied"] = bool(res) and all(x.ok for x in res)
-            r.fixes.append(fx)
-            if fx["applied"]:
-                applied.append(fx)
-            else:
-                log(f"  {fx['finding_id']}: patch did not apply ({'; '.join(x.reason for x in res if not x.ok)})")
-        agent_state("fixer", "done", f"round {rnd}: {len(applied)}/{len(out['fixes'])} applied")
-        log(f"  applied {len(applied)}/{len(out['fixes'])} fixes")
+        size = llm.FIX_BATCH or len(pending)
+        batches = [pending[i:i + size] for i in range(0, len(pending), size)]
+        applied, proposed, failed = [], 0, []
+        for bi, batch in enumerate(batches):
+            ids = {f["id"] for f in batch}
+            fb = None
+            if feedback:
+                fb = [x for x in feedback if x.get("finding_id") in ids or (bi == 0 and "regression" in x)] or None
+            if len(batches) > 1:
+                log(f"  batch {bi + 1}/{len(batches)}: {', '.join(sorted(ids))}")
+            try:
+                # Each batch sees the code with the earlier batches' patches already applied.
+                out = call("fixer", agents.fix_task(batch, fb), schemas.FIX, cb.render(), effort)
+            except Exception as e:
+                failed.append(e)
+                if len(failed) == len(batches):
+                    raise  # nothing worked: let run() report the fix phase as failed
+                r.agent_errors["fixer"] = f"{len(failed)} of {len(batches)} batches failed: {e}"
+                log(f"  batch {bi + 1} failed ({e}); continuing with the rest")
+                continue
+            r.unfixable.extend(u for u in out["unfixable"] if u not in r.unfixable)
+            proposed += len(out["fixes"])
+            for fx in out["fixes"]:
+                res = apply_edits(cb, fx["finding_id"], fx["edits"])
+                r.edit_results.extend(res)
+                fx["round"] = rnd
+                fx["applied"] = bool(res) and all(x.ok for x in res)
+                r.fixes.append(fx)
+                if fx["applied"]:
+                    applied.append(fx)
+                else:
+                    log(f"  {fx['finding_id']}: patch did not apply ({'; '.join(x.reason for x in res if not x.ok)})")
+        agent_state("fixer", "done", f"round {rnd}: {len(applied)}/{proposed} applied")
+        log(f"  applied {len(applied)}/{proposed} fixes")
 
         log("Verifier agent re-attacking patched code...")
         agent_state("verifier", "running", f"round {rnd}")

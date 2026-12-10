@@ -71,6 +71,23 @@ class AnalystBudget(unittest.TestCase):
         self.assertEqual([m["agent"] for m in merged], ["x, y"])
 
 
+    def test_fixer_runs_in_batches_on_free_tier(self):
+        from pathlib import Path
+        from secenhancer import orchestrator
+        from secenhancer.demo_data import make_demo_call
+        cb = Codebase.load(Path(__file__).parent.parent / "demo" / "vulnerable_app", 600_000)
+        demo = make_demo_call(cb, delay=0)
+        sizes = []
+
+        def call(agent, task, *a, **k):
+            if agent == "fixer":
+                sizes.append(task.count('"id":"SEC-'))
+            return demo(agent, task, *a, **k)
+        with mock.patch.object(llm, "FIX_BATCH", 5):
+            r = orchestrator.run(cb, call=call, max_rounds=1)
+        self.assertEqual(sizes, [5, 4])
+        self.assertFalse(r.agent_errors)
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -97,14 +114,14 @@ class GroqRetryTests(unittest.TestCase):
         self.assertEqual(seen, ["json_schema", "json_schema", "json_object"])
 
 
-    def test_413_retries_once_with_smaller_allowance(self):
+    def test_413_waits_then_shrinks_allowance(self):
         import io, urllib.error
         ok = GroqTests._resp(None, '{"entry_points": [], "tech_stack": ["py"]}')
         seen = []
 
         def fake(req, timeout=0):
             seen.append(json.loads(req.data)["max_completion_tokens"])
-            if len(seen) == 1:
+            if len(seen) <= 2:
                 raise urllib.error.HTTPError("u", 413, "big", {}, io.BytesIO(
                     b'{"error":{"message":"Limit 8000, Requested 8554"}}'))
             return ok
@@ -113,8 +130,8 @@ class GroqRetryTests(unittest.TestCase):
              mock.patch("time.sleep"), mock.patch("secenhancer.orchestrator.log"):
             r = llm._call_groq("recon", "t", schemas.RECON, None)
         self.assertEqual(r["tech_stack"], ["py"])
-        self.assertEqual(seen[0], 16000)
-        self.assertLess(seen[1], 8000)
+        self.assertEqual(seen[:2], [16000, 16000])  # first retry only waits
+        self.assertLess(seen[2], 8000)  # second retry also asks for a smaller allowance
 
     def test_413_twice_gives_friendly_error(self):
         import io, urllib.error
